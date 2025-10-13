@@ -1,0 +1,13 @@
+fields to extract
+
+title
+titleType - movies or tv series -> title.titleType.text
+releaseYear
+relaseMonth -> get from releaseDate
+runtime -> title.runtime.seconds
+ratingsSummary.aggregateRating -> title.ratingsSummary.aggregateRating
+ratingsSummary.aggregateRating -> title.ratingsSummary.voteCount
+genre -> note that its stored in an array -> title.genres
+countriesOfOrigin -> title.countriesOfOrigin.countries.0.text
+countriesOfOrigin -> title.countriesOfOrigin.countries.0.id
+productionStatus -> title.productionStatus.currentProductionStatus.id
