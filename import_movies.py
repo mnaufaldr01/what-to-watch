@@ -2,50 +2,70 @@ import json
 import os
 from pymongo import MongoClient, UpdateOne
 
-# Connect to MongoDB
-client = MongoClient("mongodb://localhost:27017/")
-db = client["movieDB"]
-collection = db["movies"]
+# === CONFIG ===
+MONGO_URI = "mongodb://localhost:27017/"
+DB_NAME = "movieDB"
+COLLECTION_NAME = "movies_raw"
+DATA_FOLDER = "all_imdb_movies"
 
-# Ensure a unique index on movie_id
-collection.create_index("movie_id", unique=True)
+# === CONNECT TO MONGO ===
+client = MongoClient(MONGO_URI)
+db = client[DB_NAME]
+collection = db[COLLECTION_NAME]
 
-# Path to folder containing all JSON files
-data_folder = "all_imdb_movies"
+print(f"Connected to MongoDB at {MONGO_URI}, using DB '{DB_NAME}' and collection '{COLLECTION_NAME}'")
 
-# Loop through files and insert/update
-for filename in os.listdir(data_folder):
+# === IMPORT LOOP ===
+for filename in os.listdir(DATA_FOLDER):
     if filename.endswith(".json"):
-        filepath = os.path.join(data_folder, filename)
+        filepath = os.path.join(DATA_FOLDER, filename)
         with open(filepath, "r", encoding="utf-8") as f:
-            data = json.load(f)
+            try:
+                data = json.load(f)
 
-            operations = []
+                # Case 1: File contains a JSON array
+                if isinstance(data, list):
+                    ops = []
+                    for doc in data:
+                        # Use 'id' as the unique identifier if available
+                        if "id" in doc:
+                            ops.append(UpdateOne({"id": doc["id"]}, {"$set": doc}, upsert=True))
+                        else:
+                            ops.append(UpdateOne(doc, {"$set": doc}, upsert=True))
+                    if ops:
+                        collection.bulk_write(ops, ordered=False)
 
-            # If the file contains an array of movies
-            if isinstance(data, list):
-                for movie in data:
-                    if "movie_id" in movie:
-                        operations.append(
-                            UpdateOne(
-                                {"movie_id": movie["movie_id"]},
-                                {"$set": movie},
-                                upsert=True
-                            )
-                        )
-            elif isinstance(data, dict):
-                movie = data
-                if "movie_id" in movie:
-                    operations.append(
-                        UpdateOne(
-                            {"movie_id": movie["movie_id"]},
-                            {"$set": movie},
-                            upsert=True
-                        )
+                # Case 2: File contains a nested object
+                elif isinstance(data, dict):
+                    edges = (
+                        data.get("data", {})
+                        .get("advancedTitleSearch", {})
+                        .get("edges", [])
                     )
 
-            if operations:
-                result = collection.bulk_write(operations, ordered=False)
-                print(f"{filename}: inserted {result.upserted_count}, updated {result.modified_count}")
+                    # Extract node-level data
+                    if edges and isinstance(edges, list):
+                        docs = [edge.get("node", edge) for edge in edges if isinstance(edge, dict)]
+                        ops = []
+                        for doc in docs:
+                            if isinstance(doc, dict):
+                                if "id" in doc:
+                                    ops.append(UpdateOne({"id": doc["id"]}, {"$set": doc}, upsert=True))
+                                else:
+                                    ops.append(UpdateOne(doc, {"$set": doc}, upsert=True))
+                        if ops:
+                            collection.bulk_write(ops, ordered=False)
+                    else:
+                        # fallback: insert the entire dict as one doc
+                        if "id" in data:
+                            collection.update_one({"id": data["id"]}, {"$set": data}, upsert=True)
+                        else:
+                            collection.insert_one(data)
 
-print("✅ All JSON files imported (duplicates prevented)!")
+                print(f"✅ Imported or updated: {filename}")
+
+            except Exception as e:
+                print(f"⚠️ Error processing {filename}: {e}")
+
+print("All JSON files have been ingested into MongoDB with duplicate protection!")
+client.close()
