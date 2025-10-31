@@ -62,10 +62,10 @@ for filename in os.listdir(DATA_FOLDER):
                         else:
                             collection.insert_one(data)
 
-                print(f"✅ Imported or updated: {filename}")
+                print(f"[INFO] Imported or updated: {filename}")
 
             except Exception as e:
-                print(f"⚠️ Error processing {filename}: {e}")
+                print(f"[ERROR] Error processing {filename}: {e}")
 
-print("All JSON files have been ingested into MongoDB with duplicate protection!")
+print("[INFO] All JSON files have been ingested into MongoDB with duplicate protection!")
 client.close()
